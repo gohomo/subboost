@@ -1,9 +1,10 @@
 import "server-only";
 
 import { createRuleCatalogService } from "@subboost/server-core/rules";
+import { tryAppInput } from "./app-config";
 
 export const localRuleCatalogService = createRuleCatalogService({
-  getGitHubToken: () => process.env.GITHUB_TOKEN,
+  getGitHubToken: () => tryAppInput()?.githubToken,
   logger: console,
 });
 

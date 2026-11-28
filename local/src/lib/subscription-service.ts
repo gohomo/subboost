@@ -22,7 +22,7 @@ import {
 } from "@subboost/server-core/subscription";
 import { decryptJson, decryptJsonObject, encryptJson } from "./crypto";
 import { getAppUrl } from "./env";
-import { prisma } from "./prisma";
+import { getDb } from "./db";
 import { fetchSourceUserInfoHeadersDirect, importSourceUrlDirect } from "./source-import";
 import { normalizeLocalAutoUpdateIntervalSeconds } from "./auto-update-policy";
 
@@ -196,11 +196,11 @@ export function formatSubscriptionDetail(row: SubscriptionRow): SubscriptionDeta
 }
 
 export async function listSubscriptions(ownerId: string): Promise<SubscriptionSummary[]> {
-  const rows = await prisma.subscription.findMany({
-    where: { ownerId },
-    include: { autoUpdateState: true },
-    orderBy: { updatedAt: "desc" },
-  });
+  const rows = await getDb().orm.public.Subscription
+    .where({ ownerId })
+    .include("autoUpdateState")
+    .orderBy((s) => s.updatedAt.desc())
+    .all();
   return rows.map(formatSubscription);
 }
 
@@ -220,8 +220,9 @@ export async function createSubscription(ownerId: string, body: unknown): Promis
   const autoUpdateInterval = normalizeLocalAutoUpdateIntervalSeconds(body.autoUpdateInterval);
   const subscriptionInfo = normalizeSubscriptionInfoForPersistence(body.subscriptionInfo) ?? {};
 
-  const row = await prisma.subscription.create({
-    data: {
+  const row = await getDb().orm.public.Subscription
+    .include("autoUpdateState")
+    .create({
       ownerId,
       name,
       token: generateLocalSubscriptionToken(),
@@ -230,20 +231,28 @@ export async function createSubscription(ownerId: string, body: unknown): Promis
       encryptedConfig: encryptJson(config),
       encryptedSubscriptionInfo: encryptJson(subscriptionInfo),
       autoUpdateInterval,
-    },
-    include: { autoUpdateState: true },
-  });
+    });
   return formatSubscription(row);
 }
 
 export async function updateSubscription(ownerId: string, id: string, body: unknown): Promise<SubscriptionSummary | null> {
   if (!isRecord(body)) throw new Error("Invalid request body.");
-  const current = await prisma.subscription.findFirst({ where: { id, ownerId }, include: { autoUpdateState: true } });
+  const current = await getDb().orm.public.Subscription
+    .where({ id, ownerId })
+    .include("autoUpdateState")
+    .first();
   if (!current) return null;
 
   const currentSecrets = readSubscriptionSecrets(current);
   const name = normalizeSubscriptionName(body.name) || current.name;
-  const data: Record<string, unknown> = { name };
+  const data: {
+    name: string;
+    encryptedUrls?: string;
+    encryptedNodes?: string;
+    encryptedConfig?: string;
+    encryptedSubscriptionInfo?: string;
+    autoUpdateInterval?: number | null;
+  } = { name };
   const hasUrls = "urls" in body;
   const hasNodes = "nodes" in body;
   const hasConfig = "config" in body || "smartNodeMatchingEnabled" in body;
@@ -279,46 +288,50 @@ export async function updateSubscription(ownerId: string, id: string, body: unkn
     resetAutoUpdateState = current.autoUpdateInterval === null && nextAutoUpdateInterval !== null;
   }
 
-  const row = await prisma.$transaction(async (tx) => {
+  const row = await getDb().transaction(async (tx) => {
     if (resetAutoUpdateState) {
-      await tx.subscriptionAutoUpdateState.upsert({
-        where: { subscriptionId: current.id },
+      await tx.orm.public.SubscriptionAutoUpdateState.upsert({
         create: { subscriptionId: current.id },
         update: createResetSubscriptionAutoUpdateState(),
       });
     }
-    return tx.subscription.update({
-      where: { id: current.id },
-      data,
-      include: { autoUpdateState: true },
-    });
+    return tx.orm.public.Subscription
+      .where({ id: current.id })
+      .include("autoUpdateState")
+      .update(data);
   });
+  if (!row) return formatSubscription(current);
   return formatSubscription(row);
 }
 
 export async function getSubscription(ownerId: string, id: string): Promise<SubscriptionDetail | null> {
-  const row = await prisma.subscription.findFirst({
-    where: { id, ownerId },
-    include: { autoUpdateState: true },
-  });
+  const row = await getDb().orm.public.Subscription
+    .where({ id, ownerId })
+    .include("autoUpdateState")
+    .first();
   return row ? formatSubscriptionDetail(row) : null;
 }
 
 export async function deleteSubscription(ownerId: string, id: string): Promise<boolean> {
-  const row = await prisma.subscription.findFirst({ where: { id, ownerId }, select: { id: true } });
+  const row = await getDb().orm.public.Subscription
+    .select("id")
+    .where({ id, ownerId })
+    .first();
   if (!row) return false;
-  await prisma.subscription.delete({ where: { id: row.id } });
+  await getDb().orm.public.Subscription.where({ id: row.id }).delete();
   return true;
 }
 
 export async function resetSubscriptionLink(ownerId: string, id: string, expectedToken: string) {
   const token = generateLocalSubscriptionToken();
-  const result = await prisma.subscription.updateMany({
-    where: { id, ownerId, token: expectedToken },
-    data: { token },
-  });
-  if (result.count !== 1) {
-    const exists = await prisma.subscription.findFirst({ where: { id, ownerId }, select: { id: true } });
+  const updated = await getDb().orm.public.Subscription
+    .where({ id, ownerId, token: expectedToken })
+    .update({ token });
+  if (!updated) {
+    const exists = await getDb().orm.public.Subscription
+      .select("id")
+      .where({ id, ownerId })
+      .first();
     return { status: exists ? "stale" as const : "not_found" as const };
   }
   return { status: "updated" as const, subscription: { id, token, subscriptionUrl: buildLocalSubscriptionUrl(token) } };
@@ -366,21 +379,19 @@ async function persistRefreshSuccess(params: {
   config: Record<string, unknown>;
   cachedAt: Date;
 }): Promise<boolean> {
-  return prisma.$transaction(async (tx) => {
-    const updated = await tx.subscription.updateMany({
-      where: { id: params.subscriptionId, updatedAt: params.expectedUpdatedAt },
-      data: {
+  return getDb().transaction(async (tx) => {
+    const updated = await tx.orm.public.Subscription
+      .where({ id: params.subscriptionId, updatedAt: params.expectedUpdatedAt })
+      .update({
         encryptedNodes: encryptJson(params.snapshot.nodes),
         encryptedConfig: encryptJson(params.config),
         encryptedSubscriptionInfo: encryptJson(params.snapshot.subscriptionInfo),
         lastUpdatedAt: params.cachedAt,
         cacheExpiresAt: buildSubscriptionCacheExpiry(params.cachedAt),
         updatedAt: params.cachedAt,
-      },
-    });
-    if (updated.count !== 1) return false;
-    await tx.subscriptionAutoUpdateState.upsert({
-      where: { subscriptionId: params.subscriptionId },
+      });
+    if (!updated) return false;
+    await tx.orm.public.SubscriptionAutoUpdateState.upsert({
       create: { subscriptionId: params.subscriptionId },
       update: createResetSubscriptionAutoUpdateState(),
     });
@@ -389,7 +400,10 @@ async function persistRefreshSuccess(params: {
 }
 
 export async function refreshSubscription(ownerId: string, id: string) {
-  const row = await prisma.subscription.findFirst({ where: { id, ownerId }, include: { autoUpdateState: true } });
+  const row = await getDb().orm.public.Subscription
+    .where({ id, ownerId })
+    .include("autoUpdateState")
+    .first();
   if (!row) return null;
 
   const secrets = readSubscriptionSecrets(row);
@@ -444,7 +458,9 @@ export async function refreshSubscription(ownerId: string, id: string) {
 }
 
 export async function generateSubscriptionYaml(token: string): Promise<GeneratedSubscriptionYaml | null> {
-  const row = await prisma.subscription.findUnique({ where: { token }, include: { autoUpdateState: true } });
+  const row = await getDb().orm.public.Subscription
+    .include("autoUpdateState")
+    .first({ token });
   if (!row) return null;
   const secrets = readSubscriptionSecrets(row);
   const { testUrl, testInterval } = getEffectiveTestOptions(secrets.config);
@@ -456,7 +472,7 @@ export async function generateSubscriptionYaml(token: string): Promise<Generated
       proxyProviders,
     })
   );
-  await prisma.subscription.update({ where: { id: row.id }, data: { lastAccessedAt: new Date() } });
+  await getDb().orm.public.Subscription.where({ id: row.id }).update({ lastAccessedAt: new Date() });
   return {
     yaml,
     name: row.name,

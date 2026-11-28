@@ -1,9 +1,9 @@
-import { prisma } from "./prisma";
+import { getDb } from "./db";
 
 export async function getAllowUnsafeSubscriptionSources(): Promise<boolean> {
-  const admin = await prisma.localAdmin.findFirst({
-    select: { allowUnsafeSubscriptionSources: true },
-  });
+  const admin = await getDb().orm.public.LocalAdmin
+    .select("allowUnsafeSubscriptionSources")
+    .first();
 
   return admin?.allowUnsafeSubscriptionSources ?? false;
 }

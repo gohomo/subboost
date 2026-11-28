@@ -1,9 +1,10 @@
 import { json } from "@local/lib/http";
-import { prisma } from "@local/lib/prisma";
+import { getDb } from "@local/lib/db";
 
 export async function GET() {
   try {
-    await prisma.$queryRaw`SELECT 1`;
+    const db = getDb();
+    await db.execute(db.raw.sql`SELECT 1`.affectedCount().build());
     return json({ ok: true, database: "ready" });
   } catch {
     return json({ ok: false, database: "unavailable" }, 503);

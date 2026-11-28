@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import { NextResponse } from "next/server";
 import { getLocalAdminSetupCredentialError, LOCAL_ADMIN_CREDENTIAL_MESSAGES } from "@local/lib/admin-credentials";
 import { apiError, getStringField, jsonBodyError, LOCAL_JSON_BODY_LIMITS, readJsonBody } from "@local/lib/http";
-import { prisma } from "@local/lib/prisma";
+import { getDb } from "@local/lib/db";
 import { sessionCookieOptions, signSession, SESSION_COOKIE } from "@local/lib/session";
 import { consumeLocalRateLimit, getTrustedClientRateLimitKey, localRateLimitResponse } from "@local/lib/rate-limit";
 import { validateLocalSetupToken } from "@local/lib/setup-token";
@@ -31,8 +31,10 @@ export async function POST(request: Request) {
   if (!parsedBody.ok) return jsonBodyError(parsedBody, LOCAL_ADMIN_CREDENTIAL_MESSAGES.invalidJson);
   const body = parsedBody.value;
 
-  const existingCount = await prisma.localAdmin.count();
-  if (existingCount > 0) {
+  const existingCount = await getDb().orm.public.LocalAdmin.aggregate((aggregate) => ({
+    total: aggregate.count(),
+  }));
+  if (existingCount.total > 0) {
     return apiError(LOCAL_ADMIN_CREDENTIAL_MESSAGES.adminExists, "CONFLICT", 409);
   }
 
@@ -45,13 +47,13 @@ export async function POST(request: Request) {
   }
 
   const passwordHash = await bcrypt.hash(password, 12);
-  const admin = await prisma.$transaction(async (transaction) => {
-    await transaction.$queryRaw`SELECT pg_advisory_xact_lock(${1_397_704_283}) IS NULL AS "locked"`;
-    if (await transaction.localAdmin.count()) return null;
-    return transaction.localAdmin.create({
-      data: { username, passwordHash, lastLoginAt: new Date() },
-      select: { id: true, username: true },
-    });
+  const admin = await getDb().transaction(async (tx) => {
+    await tx.execute(tx.raw.sql`SELECT pg_advisory_xact_lock(${1_397_704_283}) IS NULL AS "locked"`.affectedCount().build());
+    const existing = await tx.orm.public.LocalAdmin.aggregate((aggregate) => ({ total: aggregate.count() }));
+    if (existing.total > 0) return null;
+    return tx.orm.public.LocalAdmin
+      .select("id", "username")
+      .create({ username, passwordHash, lastLoginAt: new Date() });
   });
   if (!admin) {
     return apiError(LOCAL_ADMIN_CREDENTIAL_MESSAGES.adminExists, "CONFLICT", 409);

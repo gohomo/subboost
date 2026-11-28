@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import { NextResponse } from "next/server";
 import { apiError, getStringField, jsonBodyError } from "@local/lib/http";
-import { prisma } from "@local/lib/prisma";
+import { getDb } from "@local/lib/db";
 import { sessionCookieOptions, signSession, SESSION_COOKIE } from "@local/lib/session";
 import { enterUnknownLoginQueue } from "@local/lib/login-queue";
 import { readLoginBody } from "@local/lib/login-body";
@@ -55,7 +55,9 @@ export async function POST(request: Request) {
   let admin;
   let valid;
   try {
-    admin = await prisma.localAdmin.findUnique({ where: { username }, select: { id: true, username: true, passwordHash: true } });
+    admin = await getDb().orm.public.LocalAdmin
+      .select("id", "username", "passwordHash")
+      .first({ username });
     valid = admin ? await bcrypt.compare(password, admin.passwordHash) : false;
   } finally {
     release?.();
@@ -66,7 +68,7 @@ export async function POST(request: Request) {
 
   if (usernameLimitKey) resetLocalRateLimit("auth-login-client-username", usernameLimitKey);
 
-  await prisma.localAdmin.update({ where: { id: admin.id }, data: { lastLoginAt: new Date() } });
+  await getDb().orm.public.LocalAdmin.where({ id: admin.id }).update({ lastLoginAt: new Date() });
   const response = NextResponse.json({ success: true, user: { id: admin.id, username: admin.username } });
   response.cookies.set(SESSION_COOKIE, await signSession({ adminId: admin.id, username: admin.username }), sessionCookieOptions());
   return response;

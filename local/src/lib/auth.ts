@@ -1,4 +1,4 @@
-import { prisma } from "./prisma";
+import { getDb } from "./db";
 import { readSession } from "./session";
 
 export type CurrentAdmin = {
@@ -9,14 +9,15 @@ export type CurrentAdmin = {
 export async function getCurrentAdmin(): Promise<CurrentAdmin | null> {
   const session = await readSession();
   if (!session) return null;
-  const admin = await prisma.localAdmin.findUnique({
-    where: { id: session.adminId },
-    select: { id: true, username: true },
-  });
+  const admin = await getDb().orm.public.LocalAdmin
+    .select("id", "username")
+    .first({ id: session.adminId });
   return admin;
 }
 
 export async function isSetupRequired(): Promise<boolean> {
-  const count = await prisma.localAdmin.count();
-  return count === 0;
+  const totals = await getDb().orm.public.LocalAdmin.aggregate((aggregate) => ({
+    total: aggregate.count(),
+  }));
+  return totals.total === 0;
 }

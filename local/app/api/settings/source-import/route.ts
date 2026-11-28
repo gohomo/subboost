@@ -1,13 +1,12 @@
 import { withCurrentAdmin } from "@local/lib/api-auth";
 import { apiError, json, jsonBodyError, LOCAL_JSON_BODY_LIMITS, readJsonBody } from "@local/lib/http";
-import { prisma } from "@local/lib/prisma";
+import { getDb } from "@local/lib/db";
 
 export async function GET() {
   return withCurrentAdmin(async (admin) => {
-    const settings = await prisma.localAdmin.findUnique({
-      where: { id: admin.id },
-      select: { allowUnsafeSubscriptionSources: true },
-    });
+    const settings = await getDb().orm.public.LocalAdmin
+      .select("allowUnsafeSubscriptionSources")
+      .first({ id: admin.id });
 
     if (!settings) return apiError("Local admin not found.", "NOT_FOUND", 404);
     return json(settings);
@@ -28,11 +27,10 @@ export async function PATCH(request: Request) {
       return apiError("allowUnsafeSubscriptionSources must be a boolean.", "VALIDATION_ERROR", 400);
     }
 
-    const settings = await prisma.localAdmin.update({
-      where: { id: admin.id },
-      data: { allowUnsafeSubscriptionSources },
-      select: { allowUnsafeSubscriptionSources: true },
-    });
+    const settings = await getDb().orm.public.LocalAdmin
+      .where({ id: admin.id })
+      .select("allowUnsafeSubscriptionSources")
+      .update({ allowUnsafeSubscriptionSources });
 
     return json(settings);
   });

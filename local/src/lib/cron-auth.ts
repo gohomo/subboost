@@ -1,12 +1,14 @@
 import { validateCronSecret } from "@subboost/server-core/cron-auth";
 import { apiError } from "./http";
+import { tryAppInput } from "./app-config";
+import { isAllowUnauthenticatedCron } from "./env";
 
 function getCronSecret(): string {
-  return (process.env.CRON_SECRET || "").trim();
+  return (tryAppInput()?.cronSecret?.expose() || "").trim();
 }
 
 function isDevelopmentBypassAllowed(): boolean {
-  return process.env.NODE_ENV !== "production" && process.env.ALLOW_UNAUTHENTICATED_CRON === "true";
+  return process.env.NODE_ENV !== "production" && isAllowUnauthenticatedCron();
 }
 
 export function requireLocalCronAuth(request: Request): ReturnType<typeof apiError> | null {

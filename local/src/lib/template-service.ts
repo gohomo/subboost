@@ -9,7 +9,7 @@ import { validateSubBoostTemplateConfig } from "@subboost/core/templates/config-
 import type { SubBoostTemplateConfig } from "@subboost/core/types/template-config";
 import type { TemplateTab } from "@subboost/server-core/templates";
 import { decryptJsonObject, encryptJson } from "./crypto";
-import { prisma } from "./prisma";
+import { getDb } from "./db";
 
 type LocalTemplateTab = Extract<TemplateTab, "default" | "my">;
 
@@ -99,10 +99,9 @@ export async function listTemplates(
   if (tab === "default") return filterByIds(builtinSummaries(), ids);
   if (!ownerId) throw new Error("Authentication required.");
 
-  const rows = await prisma.localTemplate.findMany({
-    where: { ownerId, ...(ids.length > 0 ? { id: { in: ids } } : {}) },
-    orderBy: { updatedAt: "desc" },
-  });
+  let query = getDb().orm.public.LocalTemplate.where({ ownerId });
+  if (ids.length > 0) query = query.where((t) => t.id.in(ids));
+  const rows = await query.orderBy((t) => t.updatedAt.desc()).all();
   return rows.map(formatLocalTemplate);
 }
 
@@ -120,7 +119,7 @@ export async function getTemplateDetail(ownerId: string | null, id: string): Pro
   }
 
   if (!ownerId) throw new Error("Authentication required.");
-  const row = await prisma.localTemplate.findFirst({ where: { id, ownerId } });
+  const row = await getDb().orm.public.LocalTemplate.where({ id, ownerId }).first();
   if (!row) return null;
   return {
     id: row.id,
@@ -141,20 +140,21 @@ export async function createTemplate(ownerId: string, body: unknown): Promise<Lo
   const validated = validateSubBoostTemplateConfig(payload.config);
   if (!validated.ok) throw new Error(validated.error);
 
-  const row = await prisma.localTemplate.create({
-    data: {
-      ownerId,
-      name,
-      description: asString(payload.description).slice(0, 500),
-      encryptedConfig: encryptJson(validated.config),
-    },
+  const row = await getDb().orm.public.LocalTemplate.create({
+    ownerId,
+    name,
+    description: asString(payload.description).slice(0, 500),
+    encryptedConfig: encryptJson(validated.config),
   });
   return formatLocalTemplate(row);
 }
 
 export async function deleteTemplate(ownerId: string, id: string): Promise<boolean> {
-  const row = await prisma.localTemplate.findFirst({ where: { id, ownerId }, select: { id: true } });
+  const row = await getDb().orm.public.LocalTemplate
+    .select("id")
+    .where({ id, ownerId })
+    .first();
   if (!row) return false;
-  await prisma.localTemplate.delete({ where: { id: row.id } });
+  await getDb().orm.public.LocalTemplate.where({ id: row.id }).delete();
   return true;
 }

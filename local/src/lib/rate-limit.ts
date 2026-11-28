@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { apiError } from "./http";
 import { clearUnknownLoginQueueForTests } from "./login-queue";
 import { clearLoginBodyLimitForTests } from "./login-body";
+import { tryAppInput } from "./app-config";
 
 type RateLimitBucket = {
   count: number;
@@ -68,7 +69,7 @@ export function getTrustedClientRateLimitKey(request: Request): string | null {
   if (typeof runtimeIp === "string" && runtimeIp.trim()) {
     return hashLocalRateLimitKey(runtimeIp.trim());
   }
-  if (process.env.TRUST_PROXY_HEADERS !== "true") return null;
+  if (tryAppInput()?.trustProxyHeaders !== "true") return null;
 
   const forwarded = request.headers.get("cf-connecting-ip")
     || request.headers.get("x-real-ip")
