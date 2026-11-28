@@ -4,6 +4,9 @@ import path from "node:path";
 const nextConfig = {
   output: "standalone",
   outputFileTracingRoot: path.resolve(process.cwd(), ".."),
+  // `next dev` runs Turbopack by default (the app's own dev script passes
+  // --turbopack too); `next build --webpack` keeps the webpack config below.
+  turbopack: {},
   transpilePackages: ["@subboost/core", "@subboost/server-core", "@subboost/ui", "@subboost/config"],
   webpack(config) {
     config.resolve.alias["@"] = path.resolve(process.cwd(), "src");

@@ -19,7 +19,7 @@ import {
   type SubscriptionAutoUpdateStateFields,
 } from "@subboost/server-core/subscription";
 import { encryptJson } from "./crypto";
-import { prisma } from "./prisma";
+import { getDb } from "./db";
 import {
   buildSubscriptionCacheExpiry,
   buildSubscriptionFetchCallbacks,
@@ -59,18 +59,23 @@ async function writeAutoUpdateState(
   subscriptionId: string,
   expectedUpdatedAt: Date,
   state: SubscriptionAutoUpdateStateFields,
-  extraSubscriptionData: Record<string, unknown> = {},
+  extraSubscriptionData: {
+    encryptedNodes?: string;
+    encryptedConfig?: string;
+    encryptedSubscriptionInfo?: string;
+    lastUpdatedAt?: Date;
+    cacheExpiresAt?: Date;
+    autoUpdateInterval?: number | null;
+  } = {},
   assertLease?: () => Promise<void>
 ): Promise<boolean> {
   await assertLease?.();
-  return prisma.$transaction(async (tx) => {
-    const updated = await tx.subscription.updateMany({
-      where: { id: subscriptionId, updatedAt: expectedUpdatedAt },
-      data: { ...extraSubscriptionData, updatedAt: new Date() },
-    });
-    if (updated.count !== 1) return false;
-    await tx.subscriptionAutoUpdateState.upsert({
-      where: { subscriptionId },
+  return getDb().transaction(async (tx) => {
+    const updated = await tx.orm.public.Subscription
+      .where({ id: subscriptionId, updatedAt: expectedUpdatedAt })
+      .update({ ...extraSubscriptionData, updatedAt: new Date() });
+    if (!updated) return false;
+    await tx.orm.public.SubscriptionAutoUpdateState.upsert({
       create: { subscriptionId, ...state },
       update: state,
     });
@@ -297,10 +302,11 @@ export async function runLocalSubscriptionAutoUpdateCron(
   options: { assertLease?: () => Promise<void> } = {}
 ): Promise<FinalCronUpdateSummary> {
   await options.assertLease?.();
-  const subscriptions = (await prisma.subscription.findMany({
-    where: { autoUpdateInterval: { not: null } },
-    include: { owner: { select: { username: true } }, autoUpdateState: true },
-  })) as AutoUpdateSubscriptionRow[];
+  const subscriptions = (await getDb().orm.public.Subscription
+    .where((s) => s.autoUpdateInterval.isNotNull())
+    .include("owner", (owner) => owner.select("username"))
+    .include("autoUpdateState")
+    .all()) as AutoUpdateSubscriptionRow[];
 
   const accumulator = createCronUpdateAccumulator(subscriptions.length);
   for (const subscription of subscriptions) {

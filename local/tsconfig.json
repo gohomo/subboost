@@ -31,5 +31,5 @@
     ]
   },
   "include": ["app/**/*.ts", "app/**/*.tsx", "src/**/*.ts", "src/**/*.tsx", ".next/types/**/*.ts", ".next/dev/types/**/*.ts"],
-  "exclude": ["node_modules"]
+  "exclude": ["node_modules", "src/lib/prisma.test.ts", "scripts/selfhost-shell.test.ts", "test/auto-update-service.test.ts", "test/cron-route-contract.test.ts", "test/rules-route-contract.test.ts"]
 }

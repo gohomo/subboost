@@ -6,7 +6,7 @@ import {
 import { cookies } from "next/headers";
 import { jwtVerify, SignJWT } from "jose";
 import { isHttpsAppUrl, requireEnv } from "./env";
-import { prisma } from "./prisma";
+import { getDb } from "./db";
 
 export const SESSION_COOKIE = "subboost_local_session";
 const SESSION_ISSUER = "subboost-local";
@@ -76,9 +76,8 @@ export async function readSession(): Promise<SessionPayload | null> {
   if (!session) return null;
 
   try {
-    const revoked = await prisma.revokedSession.findUnique({
-      where: { revocationKey: session.revocationKey },
-      select: { revocationKey: true },
+    const revoked = await getDb().orm.public.RevokedSession.select("revocationKey").first({
+      revocationKey: session.revocationKey,
     });
     return revoked ? null : { adminId: session.adminId, username: session.username };
   } catch (error) {
@@ -93,8 +92,7 @@ export async function revokeCurrentSession(): Promise<boolean> {
   if (!session) return false;
 
   try {
-    await prisma.revokedSession.upsert({
-      where: { revocationKey: session.revocationKey },
+    await getDb().orm.public.RevokedSession.upsert({
       create: { revocationKey: session.revocationKey, expiresAt: session.expiresAt },
       update: { expiresAt: session.expiresAt },
     });
@@ -109,17 +107,17 @@ export async function cleanupExpiredSessionRevocations(options?: {
   now?: Date;
 }): Promise<number> {
   const limit = Math.max(1, Math.min(1000, Math.floor(options?.limit ?? 100)));
-  const rows = await prisma.revokedSession.findMany({
-    where: { expiresAt: { lte: options?.now ?? new Date() } },
-    select: { revocationKey: true },
-    orderBy: { expiresAt: "asc" },
-    take: limit,
-  });
+  const now = options?.now ?? new Date();
+  const rows = await getDb().orm.public.RevokedSession
+    .select("revocationKey")
+    .where((r) => r.expiresAt.lte(now))
+    .orderBy((r) => r.expiresAt.asc())
+    .limit(limit)
+    .all();
   if (rows.length === 0) return 0;
-  const result = await prisma.revokedSession.deleteMany({
-    where: { revocationKey: { in: rows.map((row) => row.revocationKey) } },
-  });
-  return result.count;
+  return getDb().orm.public.RevokedSession
+    .where((r) => r.revocationKey.in(rows.map((row) => row.revocationKey)))
+    .deleteAndCount();
 }
 
 export function sessionCookieOptions() {

@@ -1,9 +1,10 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { tryAppInput } from "./app-config";
 
 export const LOCAL_SETUP_TOKEN_HEADER = "x-subboost-setup-token";
 
 export function validateLocalSetupToken(request: Request): "valid" | "invalid" | "missing_config" {
-  const expected = process.env.LOCAL_SETUP_TOKEN;
+  const expected = tryAppInput()?.localSetupToken?.expose();
   if (!expected) return "missing_config";
 
   const supplied = request.headers.get(LOCAL_SETUP_TOKEN_HEADER);

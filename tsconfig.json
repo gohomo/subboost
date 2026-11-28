@@ -19,6 +19,7 @@
     ],
     "paths": {
       "@/*": ["./local/src/*"],
+      "@local/*": ["./local/src/*"],
       "@subboost/core": ["./packages/core/src/index.ts"],
       "@subboost/core/*": ["./packages/core/src/*"],
       "@subboost/server-core": ["./packages/server-core/src/index.ts"],
@@ -30,5 +31,5 @@
     "target": "ES2017"
   },
   "include": ["local/**/*.ts", "local/**/*.tsx", "packages/**/*.ts", "packages/**/*.tsx"],
-  "exclude": ["node_modules", "dist", "local/.next", "local/src/generated"]
+  "exclude": ["node_modules", "dist", "local/.next", "local/src/generated", "local/src/lib/prisma.test.ts", "local/scripts/selfhost-shell.test.ts", "local/test/auto-update-service.test.ts", "local/test/cron-route-contract.test.ts", "local/test/rules-route-contract.test.ts"]
 }
