@@ -8,6 +8,7 @@ const accessibilityRules = {
   "jsx-a11y/no-static-element-interactions": "error",
 };
 
+
 const nextVitalsWithAccessibility = nextVitals.map((config) =>
   config.name === "next"
     ? {
@@ -54,6 +55,7 @@ export default defineConfig([
     "local/.next/**",
     "local/next-env.d.ts",
     "local/src/generated/**",
+    "local/src/prisma/**",
     "node_modules/**",
   ]),
 ]);
