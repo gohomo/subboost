@@ -28,3 +28,5 @@ export const web = compute({
   input,
   build: nextjsBuild({ module: import.meta.url, appDir: "." }),
 });
+
+export default web;
